@@ -2,7 +2,7 @@ name: Sync Bluesky to Ghost
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/13, 43 * * * *"
   workflow_dispatch:
 
 permissions:
