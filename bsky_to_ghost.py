@@ -81,6 +81,8 @@ def extract_primary_source(post: dict) -> tuple[str, str]:
 
 def extract_media(post: dict) -> tuple[str, str]:
     """Return (image_url, caption) for images, videos, link cards, or quote-posts."""
+    from urllib.parse import urlparse
+
     embed = post.get("embed") or {}
     if embed.get("$type") == "app.bsky.embed.recordWithMedia#view":
         embed = embed.get("media") or {}
@@ -93,9 +95,14 @@ def extract_media(post: dict) -> tuple[str, str]:
     elif etype == "app.bsky.embed.video#view":
         return embed.get("thumbnail", ""), embed.get("alt", "").strip()
     elif etype == "app.bsky.embed.external#view":
-        return embed.get("external", {}).get("thumb", ""), ""
+        ext = embed.get("external", {})
+        thumb = ext.get("thumb", "")
+        desc = ext.get("description", "").strip()
+        uri = ext.get("uri", "")
+        domain = urlparse(uri).netloc.removeprefix("www.") if uri else ""
+        caption = desc[:160] if desc else (f"Source: {domain}" if domain else "")
+        return thumb, caption
     return "", ""
-
 
 def clean_body_text(text: str) -> str:
     text = re.sub(r"#gift(?:article)?\b", "", text, flags=re.IGNORECASE)
