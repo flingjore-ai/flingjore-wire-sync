@@ -129,7 +129,7 @@ def build_briefing_html(posts: list[dict]) -> str:
 def pick_feature_image(posts: list[dict]) -> tuple[str | None, str | None]:
     for post in posts:
         if post.get("feature_image"):
-            return post["feature_image"], post.get("feature_image_alt") or post.get("title")
+            return post["feature_image"], post.get("feature_image_caption") or post.get("title")
     fallback = os.getenv("BRIEFING_FEATURE_IMAGE", "").strip()
     return (fallback or None), None
 
