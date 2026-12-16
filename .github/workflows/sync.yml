@@ -27,7 +27,7 @@ jobs:
         env:
           GHOST_API_URL: ${{ secrets.GHOST_API_URL }}
           GHOST_ADMIN_KEY: ${{ secrets.GHOST_ADMIN_KEY }}
-          BSKY_HANDLE: ${{ secrets.BSKY_HANDLE || 'flingjore.bsky.social' }}
+          BSKY_HANDLE: ${{ secrets.BSKY_HANDLE || 'flingjore.com' }}
         run: python bsky_to_ghost.py
 
       - name: Save seen posts log
