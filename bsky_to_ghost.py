@@ -12,7 +12,7 @@ load_dotenv()
 
 GHOST_API_URL = os.getenv("GHOST_API_URL", "").rstrip("/")
 GHOST_ADMIN_KEY = os.getenv("GHOST_ADMIN_KEY", "")
-BSKY_HANDLE = os.getenv("BSKY_HANDLE", "flingjore.bsky.social")
+BSKY_HANDLE = os.getenv("BSKY_HANDLE", "flingjore.com")
 DEFAULT_STATUS = os.getenv("GHOST_POST_STATUS", "published")
 
 BASE_DIR = Path(__file__).resolve().parent
