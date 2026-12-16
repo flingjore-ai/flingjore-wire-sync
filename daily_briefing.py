@@ -8,7 +8,8 @@ from html import escape
 import jwt
 import requests
 
-GHOST_API_URL = os.environ["GHOST_API_URL"].rstrip("/")
+_raw_url = os.environ["GHOST_API_URL"].strip().rstrip("/")
+GHOST_API_URL = _raw_url if _raw_url.startswith(("http://", "https://")) else f"https://{_raw_url}"
 GHOST_ADMIN_KEY = os.environ["GHOST_ADMIN_KEY"]
 SOURCE_TAG = os.getenv("BRIEFING_SOURCE_TAG", "news-snaps")
 LOOKBACK_HOURS = int(os.getenv("BRIEFING_LOOKBACK_HOURS", "24"))
