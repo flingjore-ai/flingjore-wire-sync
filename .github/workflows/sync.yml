@@ -1,0 +1,39 @@
+name: Sync Bluesky to Ghost
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Bluesky to Ghost sync
+        env:
+          GHOST_API_URL: ${{ secrets.GHOST_API_URL }}
+          GHOST_ADMIN_KEY: ${{ secrets.GHOST_ADMIN_KEY }}
+          BSKY_HANDLE: ${{ secrets.BSKY_HANDLE || 'flingjore.bsky.social' }}
+        run: python bsky_to_ghost.py
+
+      - name: Save seen posts log
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add seen_bsky_posts.json
+          git diff --staged --quiet || git commit -m "Update seen posts"
+          git push
