@@ -273,6 +273,7 @@ def main():
                 "tags": tags,
                 "feature_image": feature_image,
                 "feature_image_caption": feature_caption,
+                "custom_excerpt": text[:300],
             })
             seen.add(uri)
             published_count += 1
