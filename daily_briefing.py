@@ -138,7 +138,7 @@ def create_draft(
     html: str,
     count: int,
     feature_image: str | None = None,
-    feature_image_alt: str | None = None,
+    feature_image_caption: str | None = None,
 ) -> str:
     # Mountain Time date label (UTC-7 standard)
     mst_now = datetime.now(timezone.utc) - timedelta(hours=7)
@@ -154,8 +154,8 @@ def create_draft(
     }
     if feature_image:
         post_data["feature_image"] = feature_image
-    if feature_image_alt:
-        post_data["feature_image_alt"] = feature_image_alt
+    if feature_image_caption:
+        post_data["feature_image_caption"] = feature_image_caption
 
     resp = requests.post(
         f"{GHOST_API_URL}/ghost/api/admin/posts/?source=html",
@@ -175,8 +175,8 @@ def main() -> None:
         return
 
     html = build_briefing_html(posts)
-    feature_image, feature_image_alt = pick_feature_image(posts)
-    draft_id = create_draft(html, len(posts), feature_image, feature_image_alt)
+    feature_image, feature_image_caption = pick_feature_image(posts)
+    draft_id = create_draft(html, len(posts), feature_image, feature_image_caption)
     print(f"Created Daily Briefing draft ({draft_id}) with {len(posts)} posts.")
 
 
