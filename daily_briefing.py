@@ -160,11 +160,7 @@ def main() -> None:
         print(f"No posts found in the last {LOOKBACK_HOURS} hours. Skipping draft.")
         return
 
-    html = build_briefing_html(posts)
-    draft_id = create_draft(html, len(posts))
-    print(f"Created Daily Briefing draft ({draft_id}) with {len(posts)} posts.")
-
-
+    
 if __name__ == "__main__":
     main()
     def pick_feature_image(posts: list[dict]) -> tuple[str | None, str | None]:
