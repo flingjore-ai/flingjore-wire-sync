@@ -167,3 +167,54 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    def pick_feature_image(posts: list[dict]) -> tuple[str | None, str | None]:
+    for post in posts:
+        if post.get("feature_image"):
+            return post["feature_image"], post.get("feature_image_alt") or post.get("title")
+    fallback = os.getenv("BRIEFING_FEATURE_IMAGE", "").strip()
+    return (fallback or None), None
+
+
+def create_draft(html: str, count: int, feature_image: str | None = None, feature_image_alt: str | None = None) -> str:
+    # Mountain Time date label (UTC-7 standard)
+    mst_now = datetime.now(timezone.utc) - timedelta(hours=7)
+    date_label = mst_now.strftime("%b %d, %Y")
+    title = f"Daily Briefing: {date_label}"
+
+    post_data = {
+        "title": title,
+        "html": html,
+        "status": "draft",
+        "tags": [{"name": "Daily Briefing"}],
+        "custom_excerpt": f"{count} dispatches from the last {LOOKBACK_HOURS} hours.",
+    }
+    if feature_image:
+        post_data["feature_image"] = feature_image
+    if feature_image_alt:
+        post_data["feature_image_alt"] = feature_image_alt
+
+    resp = requests.post(
+        f"{GHOST_API_URL}/ghost/api/admin/posts/?source=html",
+        headers=ghost_headers(),
+        json={"posts": [post_data]},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    created = resp.json()["posts"][0]
+    return created.get("id", "")
+
+
+def main() -> None:
+    posts = fetch_recent_posts()
+    if not posts:
+        print(f"No posts found in the last {LOOKBACK_HOURS} hours. Skipping draft.")
+        return
+
+    html = build_briefing_html(posts)
+    feature_image, feature_image_alt = pick_feature_image(posts)
+    draft_id = create_draft(html, len(posts), feature_image, feature_image_alt)
+    print(f"Created Daily Briefing draft ({draft_id}) with {len(posts)} posts.")
+
+
+if __name__ == "__main__":
+    main()
