@@ -7,6 +7,8 @@ import jwt
 import requests
 from pathlib import Path
 from dotenv import load_dotenv
+from urllib.parse import urlparse
+from bs4 import BeautifulSoup
 
 load_dotenv()
 
@@ -143,7 +145,84 @@ def publish_to_ghost(post_data: dict) -> None:
     resp = requests.post(endpoint, headers=headers, json={"posts": [ghost_post]}, timeout=15)
     resp.raise_for_status()
 
+def get_photo_credit(article_url):
+    """Scrape photo credit from the source article, falling back to publisher name."""
+    domain = urlparse(article_url).netloc.replace("www.", "")
+    default_credit = f"Image via {domain}"
 
+    if not article_url:
+        return default_credit
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/124.0.0.0 Safari/537.36"
+        )
+    }
+
+    try:
+        resp = requests.get(article_url, headers=headers, timeout=6)
+        if resp.status_code != 200:
+            return default_credit
+        soup = BeautifulSoup(resp.text, "html.parser")
+    except Exception:
+        return default_credit
+
+    og_site = soup.find("meta", property="og:site_name")
+    if og_site and og_site.get("content"):
+        default_credit = f"Image via {og_site['content'].strip()}"
+
+    # 1. JSON-LD structured data
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(script.string or "")
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                img = item.get("image") or item.get("primaryImageOfPage")
+                if isinstance(img, list) and img:
+                    img = img[0]
+                if isinstance(img, dict):
+                    credit = img.get("creditText") or img.get("copyrightNotice")
+                    if credit and isinstance(credit, str):
+                        return f"Photo: {credit.strip()}"
+        except Exception:
+            continue
+
+    # 2. Explicit credit classes/tags
+    credit_selectors = [
+        "figure .credit",
+        "figure .photo-credit",
+        "figure .image-credit",
+        "figure .caption-credit",
+        "figcaption .credit",
+        "figcaption cite",
+        "[class*='photo-credit']",
+        "[class*='image-credit']",
+    ]
+    for sel in credit_selectors:
+        el = soup.select_one(sel)
+        if el:
+            text = re.sub(r"\s+", " ", el.get_text(strip=True))
+            if 3 <= len(text) <= 120:
+                return text
+
+    # 3. Parenthetical or trailing credit inside <figcaption>
+    figcaption = soup.find("figcaption")
+    if figcaption:
+        cap_text = re.sub(r"\s+", " ", figcaption.get_text(" ", strip=True))
+        match = re.search(
+            r"(\((?:AP|Reuters|Getty|AFP|Photo|Credit)[^)]+\)|(?:Photo|Image|Credit)\s*(?:by|:)\s*[^.]+)",
+            cap_text,
+            re.IGNORECASE,
+        )
+        if match:
+            return match.group(0).strip("() ")
+
+    return default_credit
+    
 def main():
     if not GHOST_API_URL or ":" not in GHOST_ADMIN_KEY:
         raise ValueError("Check your .env file: GHOST_API_URL and GHOST_ADMIN_KEY are required.")
@@ -183,7 +262,8 @@ def main():
         if primary_url:
             links.append(f'<a href="{html.escape(primary_url)}" target="_blank" rel="noopener"><strong>Read the primary report &rarr;</strong></a>')
         links.append(f'<a href="{html.escape(bsky_url)}" target="_blank" rel="noopener">View original dispatch on Bluesky</a>')
-
+        if feature_image and primary_url:
+            feature_caption = get_photo_credit(primary_url)
         body_html += f'<p>{" &nbsp;|&nbsp; ".join(links)}</p>'
 
         try:
