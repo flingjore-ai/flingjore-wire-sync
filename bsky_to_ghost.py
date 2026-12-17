@@ -262,7 +262,6 @@ def get_photo_credit(article_url):
     return default_credit
     
 def main():
-    def main():
     if not GHOST_API_URL or ":" not in GHOST_ADMIN_KEY:
         raise ValueError("Check your .env file: GHOST_API_URL and GHOST_ADMIN_KEY are required.")
 
