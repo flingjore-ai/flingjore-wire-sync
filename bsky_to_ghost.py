@@ -9,6 +9,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
+from datetime import datetime, timedelta, timezone
+MAX_AGE_HOURS = int(os.getenv("MAX_AGE_HOURS", "24"))
 
 load_dotenv()
 
@@ -19,6 +21,7 @@ DEFAULT_STATUS = os.getenv("GHOST_POST_STATUS", "published")
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "seen_bsky_posts.json"
+MAX_AGE_HOURS = int(os.getenv("MAX_AGE_HOURS", "24"))
 
 BEAT_KEYWORDS = {
     "World": r"\b(putin|ukraine|russia|china|gaza|israel|iran|nato|g20|un|europe|eu|uk|britain|france|germany|middle east|taiwan|north korea|kremlin|beijing|kyiv)\b",
@@ -49,6 +52,21 @@ def get_ghost_token(admin_key: str) -> str:
     token = jwt.encode(payload, bytes.fromhex(secret), algorithm="HS256", headers=header)
     return token if isinstance(token, str) else token.decode("utf-8")
 
+def fetch_existing_ghost_posts(limit: int = 100) -> tuple[set[str], set[str]]:
+    token = get_ghost_token(GHOST_ADMIN_KEY)
+    endpoint = f"{GHOST_API_URL}/ghost/api/admin/posts/"
+    headers = {"Authorization": f"Ghost {token}"}
+    params = {"limit": limit, "formats": "html"}
+    resp = requests.get(endpoint, headers=headers, params=params, timeout=15)
+    resp.raise_for_status()
+
+    existing_urls, existing_titles = set(), set()
+    for p in resp.json().get("posts", []):
+        if p.get("title"):
+            existing_titles.add(p["title"].strip().lower())
+        for u in re.findall(r"https://bsky\.app/profile/[^\"'<\s]+", p.get("html") or ""):
+            existing_urls.add(u)
+    return existing_urls, existing_titles
 
 def fetch_bsky_feed(handle: str, limit: int = 15) -> list:
     url = "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed"
@@ -120,7 +138,22 @@ def build_headline(text: str, ext_title: str) -> str:
     first_sentence = re.split(r"(?<=[.!?])\s+", text.strip())[0]
     return first_sentence[:110].rstrip(" ,;:")
 
+def fetch_existing_ghost_posts(limit: int = 100) -> tuple[set[str], set[str]]:
+    token = get_ghost_token(GHOST_ADMIN_KEY)
+    endpoint = f"{GHOST_API_URL.rstrip('/')}/ghost/api/admin/posts/"
+    headers = {"Authorization": f"Ghost {token}"}
+    params = {"limit": limit, "formats": "html"}
+    resp = requests.get(endpoint, headers=headers, params=params, timeout=15)
+    resp.raise_for_status()
 
+    existing_urls, existing_titles = set(), set()
+    for p in resp.json().get("posts", []):
+        if p.get("title"):
+            existing_titles.add(p["title"].strip().lower())
+        for u in re.findall(r"https://bsky\.app/profile/[^\"'<\s]+", p.get("html") or ""):
+            existing_urls.add(u)
+    return existing_urls, existing_titles
+    
 def publish_to_ghost(post_data: dict) -> None:
     token = get_ghost_token(GHOST_ADMIN_KEY)
     endpoint = f"{GHOST_API_URL}/ghost/api/admin/posts/?source=html"
@@ -141,6 +174,11 @@ def publish_to_ghost(post_data: dict) -> None:
         cap = post_data["feature_image_caption"]
         ghost_post["feature_image_caption"] = html.escape(cap)
         ghost_post["feature_image_alt"] = cap[:125]
+
+    if post_data.get("custom_excerpt"):
+        ghost_post["custom_excerpt"] = post_data["custom_excerpt"]
+    if post_data.get("published_at"):
+        ghost_post["published_at"] = post_data["published_at"]
 
     resp = requests.post(endpoint, headers=headers, json={"posts": [ghost_post]}, timeout=15)
     resp.raise_for_status()
@@ -224,10 +262,12 @@ def get_photo_credit(article_url):
     return default_credit
     
 def main():
+    def main():
     if not GHOST_API_URL or ":" not in GHOST_ADMIN_KEY:
         raise ValueError("Check your .env file: GHOST_API_URL and GHOST_ADMIN_KEY are required.")
 
     seen = load_seen()
+    existing_urls, existing_titles = fetch_existing_ghost_posts()
     feed = fetch_bsky_feed(BSKY_HANDLE)
     published_count = 0
 
@@ -241,6 +281,20 @@ def main():
             continue
 
         record = post.get("record", {})
+        created_at = record.get("createdAt", "")
+        published_at = None
+        if created_at:
+            try:
+                post_dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                if post_dt.tzinfo is None:
+                    post_dt = post_dt.replace(tzinfo=timezone.utc)
+                if datetime.now(timezone.utc) - post_dt > timedelta(hours=MAX_AGE_HOURS):
+                    seen.add(uri)
+                    continue
+                published_at = post_dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            except ValueError:
+                pass
+
         text = record.get("text", "").strip()
         if not text:
             continue
@@ -254,10 +308,14 @@ def main():
         primary_url, ext_title = extract_primary_source(post)
         feature_image, feature_caption = extract_media(post)
         title = build_headline(text, ext_title)
+
+        if bsky_url in existing_urls or title.strip().lower() in existing_titles:
+            seen.add(uri)
+            continue
+
         tags = detect_beats(f"{title} {text}")
 
         body_html = f"<p>{html.escape(text).replace(chr(10), '<br>')}</p>"
-
         links = []
         if primary_url:
             links.append(f'<a href="{html.escape(primary_url)}" target="_blank" rel="noopener"><strong>Read the primary report &rarr;</strong></a>')
@@ -274,8 +332,11 @@ def main():
                 "feature_image": feature_image,
                 "feature_image_caption": feature_caption,
                 "custom_excerpt": text[:300],
+                "published_at": published_at,
             })
             seen.add(uri)
+            existing_urls.add(bsky_url)
+            existing_titles.add(title.strip().lower())
             published_count += 1
             tag_names = ", ".join(t["name"] for t in tags)
             print(f"Published: {title} [{tag_names}]")
@@ -284,7 +345,6 @@ def main():
 
     save_seen(seen)
     print(f"Sync complete. {published_count} new post(s) published.")
-
 
 if __name__ == "__main__":
     main()
